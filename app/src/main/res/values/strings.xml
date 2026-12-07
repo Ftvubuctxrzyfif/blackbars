@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BlackBars</string>
+    <string name="notification_channel_name">Active Overlays</string>
+    <string name="notification_channel_description">Persistent status notification while black screen overlays are active.</string>
+    <string name="notification_title">BlackBars</string>
+    <string name="notification_text">Black overlays are currently active.</string>
+    <string name="action_stop_overlays">Stop Overlays</string>
+</resources>

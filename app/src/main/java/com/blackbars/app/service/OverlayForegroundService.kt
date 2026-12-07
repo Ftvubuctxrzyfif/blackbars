@@ -1,0 +1,242 @@
+package com.blackbars.app.service
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.hardware.display.DisplayManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.provider.Settings
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.blackbars.app.MainActivity
+import com.blackbars.app.R
+import com.blackbars.app.data.OverlayConfigSerializer
+import com.blackbars.app.data.OverlayRepository
+import com.blackbars.app.model.OverlayRectangle
+import com.blackbars.app.overlay.OverlayWindowController
+
+/**
+ * Foreground service responsible for rendering and maintaining solid black overlay windows
+ * above other applications even after MainActivity is closed.
+ */
+class OverlayForegroundService : Service() {
+
+    private lateinit var repository: OverlayRepository
+    private lateinit var windowController: OverlayWindowController
+    private var displayManager: DisplayManager? = null
+    private var isForegroundStarted = false
+    private var activeRectangles: List<OverlayRectangle> = emptyList()
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (OverlayServiceState.isRunning.value) {
+                renderCurrentRectangles()
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        repository = OverlayRepository(applicationContext)
+        windowController = OverlayWindowController(applicationContext)
+        ensureNotificationChannel(this)
+        displayManager = (getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.also {
+            it.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action
+
+        if (action == ACTION_STOP_OVERLAYS) {
+            stopOverlaysAndService()
+            return START_NOT_STICKY
+        }
+
+        if (!Settings.canDrawOverlays(this)) {
+            OverlayServiceState.setError("Overlay permission is required before starting overlays.")
+            stopOverlaysAndService()
+            return START_NOT_STICKY
+        }
+
+        // If the OS restarted the service with null intent, respect whether user had stopped it.
+        if (intent == null && !repository.isOverlaysDesiredActive()) {
+            stopOverlaysAndService()
+            return START_NOT_STICKY
+        }
+
+        val liveJson = intent?.getStringExtra(EXTRA_RECTANGLES_JSON)
+        activeRectangles = if (!liveJson.isNullOrBlank()) {
+            OverlayConfigSerializer.fromJson(liveJson)
+        } else {
+            repository.loadRectangles()
+        }
+
+        startForegroundWithNotification()
+        repository.setOverlaysDesiredActive(true)
+        renderCurrentRectangles()
+
+        return START_STICKY
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (OverlayServiceState.isRunning.value) {
+            renderCurrentRectangles()
+        }
+    }
+
+    override fun onDestroy() {
+        displayManager?.unregisterDisplayListener(displayListener)
+        windowController.clearAll()
+        OverlayServiceState.setRunning(false, 0)
+        isForegroundStarted = false
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun startForegroundWithNotification() {
+        if (isForegroundStarted) return
+        val notification = buildPersistentNotification()
+        val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        } else {
+            0
+        }
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+        isForegroundStarted = true
+    }
+
+    private fun renderCurrentRectangles() {
+        if (!Settings.canDrawOverlays(this)) {
+            OverlayServiceState.setError("Overlay permission was revoked.")
+            stopOverlaysAndService()
+            return
+        }
+
+        val result = windowController.renderRectangles(activeRectangles)
+        result.fold(
+            onSuccess = { count ->
+                OverlayServiceState.setRunning(true, count)
+            },
+            onFailure = { error ->
+                OverlayServiceState.setError(
+                    error.localizedMessage ?: "Failed to attach overlay windows."
+                )
+                stopOverlaysAndService()
+            }
+        )
+    }
+
+    private fun stopOverlaysAndService() {
+        repository.setOverlaysDesiredActive(false)
+        windowController.clearAll()
+        OverlayServiceState.setRunning(false, 0)
+        isForegroundStarted = false
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun buildPersistentNotification(): Notification {
+        val openAppIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openAppPendingIntent = PendingIntent.getActivity(
+            this,
+            REQUEST_OPEN_APP,
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val stopIntent = Intent(this, OverlayForegroundService::class.java).apply {
+            action = ACTION_STOP_OVERLAYS
+        }
+        val stopPendingIntent = PendingIntent.getService(
+            this,
+            REQUEST_STOP_OVERLAYS,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_overlay)
+            .setContentTitle(getString(R.string.notification_title))
+            .setContentText(getString(R.string.notification_text))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setContentIntent(openAppPendingIntent)
+            .addAction(
+                0,
+                getString(R.string.action_stop_overlays),
+                stopPendingIntent
+            )
+            .build()
+    }
+
+    companion object {
+        const val CHANNEL_ID = "blackbars_overlay_channel"
+        private const val NOTIFICATION_ID = 1001
+        private const val REQUEST_OPEN_APP = 2001
+        private const val REQUEST_STOP_OVERLAYS = 2002
+
+        const val ACTION_START_OVERLAYS = "com.blackbars.app.action.START_OVERLAYS"
+        const val ACTION_UPDATE_OVERLAYS = "com.blackbars.app.action.UPDATE_OVERLAYS"
+        const val ACTION_STOP_OVERLAYS = "com.blackbars.app.action.STOP_OVERLAYS"
+        const val EXTRA_RECTANGLES_JSON = "extra_rectangles_json"
+
+        fun ensureNotificationChannel(context: Context) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val manager = context.getSystemService(NotificationManager::class.java) ?: return
+                if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+                    val channel = NotificationChannel(
+                        CHANNEL_ID,
+                        context.getString(R.string.notification_channel_name),
+                        NotificationManager.IMPORTANCE_LOW
+                    ).apply {
+                        description = context.getString(R.string.notification_channel_description)
+                        setShowBadge(false)
+                    }
+                    manager.createNotificationChannel(channel)
+                }
+            }
+        }
+
+        fun startOrUpdate(context: Context, rectangles: List<OverlayRectangle>? = null) {
+            val action = if (OverlayServiceState.isRunning.value) {
+                ACTION_UPDATE_OVERLAYS
+            } else {
+                ACTION_START_OVERLAYS
+            }
+            val intent = Intent(context, OverlayForegroundService::class.java).apply {
+                this.action = action
+                if (rectangles != null) {
+                    putExtra(EXTRA_RECTANGLES_JSON, OverlayConfigSerializer.toJson(rectangles))
+                }
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun stop(context: Context) {
+            val intent = Intent(context, OverlayForegroundService::class.java).apply {
+                action = ACTION_STOP_OVERLAYS
+            }
+            context.startService(intent)
+        }
+    }
+}
