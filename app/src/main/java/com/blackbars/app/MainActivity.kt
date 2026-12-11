@@ -1,13 +1,12 @@
 package com.blackbars.app
 
 import android.Manifest
-import android.os.Build
-import android.os.Bundle
 import android.content.ComponentName
 import android.graphics.drawable.Icon
-import android.app.PendingIntent
-import android.content.Intent
 import android.service.quicksettings.TileService
+import android.widget.Toast
+import android.os.Build
+import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -22,6 +21,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.blackbars.app.overlay.DisplayBoundsProvider
+import com.blackbars.app.service.BlackItTileService
+import com.blackbars.app.R
 import com.blackbars.app.ui.BlackBarsViewModel
 import com.blackbars.app.ui.screens.MainScreen
 import com.blackbars.app.ui.theme.BlackBarsTheme
@@ -93,23 +94,30 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
     private fun requestQuickSettingsTile() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val component = ComponentName(this, com.blackbars.app.service.BlackBarsTileService::class.java)
-            val resultIntent = PendingIntent.getActivity(
-                this,
-                3106,
-                Intent(this, MainActivity::class.java),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
             TileService.requestAddTileService(
                 this,
-                component,
-                getString(com.blackbars.app.R.string.qs_tile_label),
-                Icon.createWithResource(this, com.blackbars.app.R.drawable.ic_qs_blackbars),
-                resultIntent
-            )
+                ComponentName(this, BlackItTileService::class.java),
+                getString(R.string.qs_tile_label),
+                Icon.createWithResource(this, R.drawable.ic_qs_blackit),
+                mainExecutor
+            ) { result ->
+                val message = when (result) {
+                    TileService.RESULT_TILE_ADDED -> "BlackBars tile added to Quick Settings."
+                    TileService.RESULT_TILE_ALREADY_ADDED -> "BlackBars tile is already in Quick Settings."
+                    TileService.RESULT_TILE_NOT_ADDED -> "Tile was not added. Add it from Edit Quick Settings."
+                    else -> "Quick Settings request finished."
+                }
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            }
+        } else {
+            Toast.makeText(
+                this,
+                "Open Quick Settings, tap Edit, then add BlackBars.",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
-
 }

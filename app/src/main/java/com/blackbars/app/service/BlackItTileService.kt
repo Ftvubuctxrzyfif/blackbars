@@ -60,9 +60,9 @@ class BlackItTileService : TileService() {
         tile.state = if (active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.label = getString(R.string.qs_tile_label)
         tile.contentDescription = if (active) {
-            "Black IT overlays are on"
+            "BlackBars overlays are on"
         } else {
-            "Black IT overlays are off"
+            "BlackBars overlays are off"
         }
         tile.updateTile()
     }

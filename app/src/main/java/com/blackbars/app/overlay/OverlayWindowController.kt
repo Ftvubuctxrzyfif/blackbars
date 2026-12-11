@@ -52,8 +52,11 @@ class OverlayWindowController(private val context: Context) {
                         alpha = FULL_ALPHA
                         elevation = 0f
                         outlineProvider = null
-                        isClickable = false
+                        // The overlay is touchable and consumes touches so they do not
+                        // reach controls underneath the black bar.
+                        isClickable = true
                         isFocusable = false
+                        setOnTouchListener { _, _ -> true }
                         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                             isForceDarkAllowed = false
@@ -115,7 +118,6 @@ class OverlayWindowController(private val context: Context) {
         pixelBounds: PixelBounds
     ): WindowManager.LayoutParams {
         val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
 
