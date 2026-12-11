@@ -6,4 +6,5 @@
     <string name="notification_title">Black IT</string>
     <string name="notification_text">Black overlays are currently active.</string>
     <string name="action_stop_overlays">Stop Overlays</string>
+    <string name="qs_tile_label">Black IT</string>
 </resources>

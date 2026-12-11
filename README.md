@@ -16,7 +16,7 @@
 
 ## Full-Screen Coverage & Android OS Restrictions
 
-`Black IT` positions overlays against the full physical display bounds (`maximumWindowMetrics` / `getRealMetrics`) rather than application content bounds, allowing placement across the main display area, status bar area, navigation bar area, screen edges, and display cutout areas where permitted.
+`BlackBars` positions overlays against the full physical display bounds (`maximumWindowMetrics` / `getRealMetrics`) rather than application content bounds, allowing placement across the main display area, status bar area, navigation bar area, screen edges, and display cutout areas where permitted.
 
 Android OS security rules prevent ordinary `TYPE_APPLICATION_OVERLAY` windows from obscuring:
 - System permission and security confirmation dialogs
