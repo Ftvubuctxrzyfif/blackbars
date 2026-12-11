@@ -1,9 +1,9 @@
 package com.blackbars.app
 
 import android.Manifest
+import android.app.StatusBarManager
 import android.content.ComponentName
 import android.graphics.drawable.Icon
-import android.service.quicksettings.TileService
 import android.widget.Toast
 import android.os.Build
 import android.os.Bundle
@@ -97,18 +97,26 @@ class MainActivity : ComponentActivity() {
 
     private fun requestQuickSettingsTile() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            TileService.requestAddTileService(
-                this,
+            val statusBarManager = getSystemService(StatusBarManager::class.java)
+            if (statusBarManager == null) {
+                Toast.makeText(this, "Quick Settings service is unavailable.", Toast.LENGTH_LONG).show()
+                return
+            }
+
+            statusBarManager.requestAddTileService(
                 ComponentName(this, BlackItTileService::class.java),
                 getString(R.string.qs_tile_label),
                 Icon.createWithResource(this, R.drawable.ic_qs_blackit),
                 mainExecutor
-            ) { result ->
+            ) { result: Int ->
                 val message = when (result) {
-                    TileService.RESULT_TILE_ADDED -> "BlackBars tile added to Quick Settings."
-                    TileService.RESULT_TILE_ALREADY_ADDED -> "BlackBars tile is already in Quick Settings."
-                    TileService.RESULT_TILE_NOT_ADDED -> "Tile was not added. Add it from Edit Quick Settings."
-                    else -> "Quick Settings request finished."
+                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
+                        "BlackBars tile added to Quick Settings."
+                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
+                        "BlackBars tile is already in Quick Settings."
+                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED ->
+                        "Tile was not added. Add it from Edit Quick Settings."
+                    else -> "Quick Settings request finished (code $result)."
                 }
                 Toast.makeText(this, message, Toast.LENGTH_LONG).show()
             }
