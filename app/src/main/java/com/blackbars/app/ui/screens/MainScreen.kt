@@ -81,7 +81,7 @@ fun MainScreen(
             ) {
                 Column {
                     Text(
-                        text = "BlackBars v${com.blackbars.app.BuildConfig.VERSION_NAME}",
+                        text = "Black IT v${com.blackbars.app.BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.headlineSmall
                     )
                     Text(
