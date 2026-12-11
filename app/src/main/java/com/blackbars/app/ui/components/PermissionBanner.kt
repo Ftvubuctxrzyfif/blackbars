@@ -71,7 +71,7 @@ fun PermissionBanner(
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
-                                text = "Allow Black IT to display above other apps.",
+                                text = "Allow BlackBars to display above other apps.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = TextSecondary
                             )

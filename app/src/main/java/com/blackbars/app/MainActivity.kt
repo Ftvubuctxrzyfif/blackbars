@@ -3,6 +3,11 @@ package com.blackbars.app
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
+import android.content.ComponentName
+import android.graphics.drawable.Icon
+import android.app.PendingIntent
+import android.content.Intent
+import android.service.quicksettings.TileService
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -82,9 +87,29 @@ class MainActivity : ComponentActivity() {
                         }
                         viewModel.startOverlays()
                     },
-                    onStopOverlays = viewModel::stopOverlays
+                    onStopOverlays = viewModel::stopOverlays,
+                    onAddQuickSettingsTile = { requestQuickSettingsTile() }
                 )
             }
         }
     }
+    private fun requestQuickSettingsTile() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val component = ComponentName(this, com.blackbars.app.service.BlackBarsTileService::class.java)
+            val resultIntent = PendingIntent.getActivity(
+                this,
+                3106,
+                Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            TileService.requestAddTileService(
+                this,
+                component,
+                getString(com.blackbars.app.R.string.qs_tile_label),
+                Icon.createWithResource(this, com.blackbars.app.R.drawable.ic_qs_blackbars),
+                resultIntent
+            )
+        }
+    }
+
 }

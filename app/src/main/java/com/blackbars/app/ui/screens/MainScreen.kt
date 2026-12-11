@@ -57,7 +57,8 @@ fun MainScreen(
     onSaveConfiguration: () -> Unit,
     onReloadSavedConfiguration: () -> Unit,
     onStartOverlays: () -> Unit,
-    onStopOverlays: () -> Unit
+    onStopOverlays: () -> Unit,
+    onAddQuickSettingsTile: () -> Unit
 ) {
     Scaffold(
         containerColor = BackgroundDark,
@@ -81,7 +82,7 @@ fun MainScreen(
             ) {
                 Column {
                     Text(
-                        text = "Black IT v${com.blackbars.app.BuildConfig.VERSION_NAME}",
+                        text = "BlackBars v${com.blackbars.app.BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.headlineSmall
                     )
                     Text(
@@ -147,6 +148,13 @@ fun MainScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Stop Overlays")
                         }
+                    }
+
+                    OutlinedButton(
+                        onClick = onAddQuickSettingsTile,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Add BlackBars to Quick Settings")
                     }
 
                     Row(
