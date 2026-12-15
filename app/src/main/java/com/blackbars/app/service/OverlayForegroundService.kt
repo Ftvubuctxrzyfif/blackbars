@@ -1,6 +1,9 @@
 package com.blackbars.app.service
 
 import android.app.Notification
+import android.app.AppOpsManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -14,6 +17,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.Process
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -22,6 +26,7 @@ import com.blackbars.app.MainActivity
 import com.blackbars.app.R
 import com.blackbars.app.data.OverlayConfigSerializer
 import com.blackbars.app.data.OverlayRepository
+import com.blackbars.app.data.AppVisibilityPreferences
 import com.blackbars.app.model.OverlayRectangle
 import com.blackbars.app.overlay.OverlayWindowController
 
@@ -32,10 +37,14 @@ import com.blackbars.app.overlay.OverlayWindowController
 class OverlayForegroundService : Service() {
 
     private lateinit var repository: OverlayRepository
+    private lateinit var appVisibilityPreferences: AppVisibilityPreferences
     private lateinit var windowController: OverlayWindowController
     private var displayManager: DisplayManager? = null
     private var isForegroundStarted = false
     private var activeRectangles: List<OverlayRectangle> = emptyList()
+    private var overlaysSuppressedForApp = false
+    private val appMonitor = Handler(Looper.getMainLooper())
+    private val appMonitorTask = object : Runnable { override fun run() { updateVisibilityForForegroundApp(); if (OverlayServiceState.isRunning.value) appMonitor.postDelayed(this, 700L) } }
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = Unit
@@ -50,6 +59,7 @@ class OverlayForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         repository = OverlayRepository(applicationContext)
+        appVisibilityPreferences = AppVisibilityPreferences(applicationContext)
         windowController = OverlayWindowController(applicationContext)
         ensureNotificationChannel(this)
         displayManager = (getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.also {
@@ -63,6 +73,12 @@ class OverlayForegroundService : Service() {
         if (action == ACTION_STOP_OVERLAYS) {
             stopOverlaysAndService()
             return START_NOT_STICKY
+        }
+
+        // A settings change only re-evaluates visibility; it must not reload or replace live rectangles.
+        if (action == ACTION_REFRESH_APP_VISIBILITY) {
+            updateVisibilityForForegroundApp()
+            return START_STICKY
         }
 
         if (!Settings.canDrawOverlays(this)) {
@@ -86,7 +102,10 @@ class OverlayForegroundService : Service() {
 
         startForegroundWithNotification()
         repository.setOverlaysDesiredActive(true)
+        updateVisibilityForForegroundApp()
         renderCurrentRectangles()
+        appMonitor.removeCallbacks(appMonitorTask)
+        appMonitor.postDelayed(appMonitorTask, 700L)
 
         return START_STICKY
     }
@@ -99,6 +118,7 @@ class OverlayForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        appMonitor.removeCallbacks(appMonitorTask)
         displayManager?.unregisterDisplayListener(displayListener)
         windowController.clearAll()
         OverlayServiceState.setRunning(false, 0)
@@ -127,6 +147,11 @@ class OverlayForegroundService : Service() {
             return
         }
 
+        if (overlaysSuppressedForApp) {
+            windowController.clearAll()
+            OverlayServiceState.setRunning(true, 0)
+            return
+        }
         val result = windowController.renderRectangles(activeRectangles)
         result.fold(
             onSuccess = { count ->
@@ -141,7 +166,54 @@ class OverlayForegroundService : Service() {
         )
     }
 
+    private fun hasUsageAccess(): Boolean {
+        val appOps = getSystemService(AppOpsManager::class.java) ?: return false
+        return appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName) == AppOpsManager.MODE_ALLOWED
+    }
+
+    private fun updateVisibilityForForegroundApp() {
+        if (!hasUsageAccess()) {
+            if (overlaysSuppressedForApp) {
+                overlaysSuppressedForApp = false
+                renderCurrentRectangles()
+            }
+            return
+        }
+        val usageManager = getSystemService(USAGE_STATS_SERVICE) as? UsageStatsManager ?: return
+        val now = System.currentTimeMillis()
+        val events = usageManager.queryEvents(now - 10_000L, now) ?: return
+        val event = UsageEvents.Event()
+        var foregroundPackage: String? = null
+        var latestTime = 0L
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            val isForeground = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                event.eventType == UsageEvents.Event.ACTIVITY_RESUMED
+            } else {
+                @Suppress("DEPRECATION")
+                event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
+            }
+            if (isForeground && event.timeStamp >= latestTime) {
+                latestTime = event.timeStamp
+                foregroundPackage = event.packageName
+            }
+        }
+        val currentPackage = foregroundPackage ?: return
+        // Hide overlays while configuring BlackBars itself, and for packages explicitly excluded by the user.
+        val shouldSuppress = currentPackage == packageName || currentPackage in appVisibilityPreferences.blockedPackages()
+        if (shouldSuppress != overlaysSuppressedForApp) {
+            overlaysSuppressedForApp = shouldSuppress
+            if (shouldSuppress) {
+                windowController.clearAll()
+                OverlayServiceState.setRunning(true, 0)
+            } else {
+                renderCurrentRectangles()
+            }
+        }
+    }
+
     private fun stopOverlaysAndService() {
+        appMonitor.removeCallbacks(appMonitorTask)
         repository.setOverlaysDesiredActive(false)
         windowController.clearAll()
         OverlayServiceState.setRunning(false, 0)
@@ -198,6 +270,7 @@ class OverlayForegroundService : Service() {
         const val ACTION_START_OVERLAYS = "com.blackbars.app.action.START_OVERLAYS"
         const val ACTION_UPDATE_OVERLAYS = "com.blackbars.app.action.UPDATE_OVERLAYS"
         const val ACTION_STOP_OVERLAYS = "com.blackbars.app.action.STOP_OVERLAYS"
+        const val ACTION_REFRESH_APP_VISIBILITY = "com.blackbars.app.action.REFRESH_APP_VISIBILITY"
         const val EXTRA_RECTANGLES_JSON = "extra_rectangles_json"
 
         fun ensureNotificationChannel(context: Context) {
@@ -229,6 +302,11 @@ class OverlayForegroundService : Service() {
                     putExtra(EXTRA_RECTANGLES_JSON, OverlayConfigSerializer.toJson(rectangles))
                 }
             }
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun refreshAppVisibility(context: Context) {
+            val intent = Intent(context, OverlayForegroundService::class.java).apply { action = ACTION_REFRESH_APP_VISIBILITY }
             ContextCompat.startForegroundService(context, intent)
         }
 

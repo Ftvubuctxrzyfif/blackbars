@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -19,6 +20,9 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +31,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -58,7 +66,10 @@ fun MainScreen(
     onReloadSavedConfiguration: () -> Unit,
     onStartOverlays: () -> Unit,
     onStopOverlays: () -> Unit,
-    onAddQuickSettingsTile: () -> Unit
+    onAddQuickSettingsTile: () -> Unit,
+    onRequestUsageAccess: () -> Unit,
+    onSetAppBlocked: (String, Boolean) -> Unit,
+    onSetAllAppsBlocked: (Boolean) -> Unit
 ) {
     Scaffold(
         containerColor = BackgroundDark,
@@ -197,6 +208,15 @@ fun MainScreen(
                 }
             }
 
+            AppVisibilitySection(
+                apps = uiState.installedApps,
+                blockedPackages = uiState.blockedPackages,
+                hasUsageAccess = uiState.hasUsageAccess,
+                onRequestUsageAccess = onRequestUsageAccess,
+                onSetAppBlocked = onSetAppBlocked,
+                onSetAllAppsBlocked = onSetAllAppsBlocked
+            )
+
             RectangleListSection(
                 rectangles = uiState.rectangles,
                 selectedId = uiState.selectedId,
@@ -214,6 +234,87 @@ fun MainScreen(
                 rectangles = uiState.rectangles,
                 selectedId = uiState.selectedId,
                 displayAspectRatio = displayAspectRatio
+            )
+        }
+    }
+}
+
+
+@Composable
+private fun AppVisibilitySection(
+    apps: List<com.blackbars.app.model.InstalledAppEntry>,
+    blockedPackages: Set<String>,
+    hasUsageAccess: Boolean,
+    onRequestUsageAccess: () -> Unit,
+    onSetAppBlocked: (String, Boolean) -> Unit,
+    onSetAllAppsBlocked: (Boolean) -> Unit
+) {
+    var search by remember { mutableStateOf("") }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = SurfaceDark,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, OutlineDark)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("App Visibility", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Choose apps where BlackBars must be hidden. All other apps remain allowed.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+            if (!hasUsageAccess) {
+                Text(
+                    "Usage access is required so Android can tell which app is currently open.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StatusErrorRed
+                )
+                Button(onClick = onRequestUsageAccess, modifier = Modifier.fillMaxWidth()) {
+                    Text("Grant Usage Access")
+                }
+            } else {
+                Text("Usage access granted", color = StatusActiveGreen, style = MaterialTheme.typography.bodySmall)
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { onSetAllAppsBlocked(false) }) { Text("Allow all") }
+                TextButton(onClick = { onSetAllAppsBlocked(true) }) { Text("Block all") }
+            }
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Search apps") }
+            )
+            val filteredApps = apps.filter {
+                it.label.contains(search, ignoreCase = true) || it.packageName.contains(search, ignoreCase = true)
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                filteredApps.forEach { app ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(app.label, style = MaterialTheme.typography.bodyMedium)
+                            Text(app.packageName, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                        }
+                        Checkbox(
+                            checked = app.packageName in blockedPackages,
+                            onCheckedChange = { blocked -> onSetAppBlocked(app.packageName, blocked) }
+                        )
+                    }
+                }
+                if (filteredApps.isEmpty()) Text("No matching apps", color = TextSecondary)
+            }
+            Text(
+                "Checked apps are blocked. BlackBars also hides its own overlays while you open its settings.",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary
             )
         }
     }

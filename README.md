@@ -42,3 +42,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 This build uses the separate application ID `com.blackbars.app.quicksettings` so it can be installed alongside the original `com.blackbars.app` app. The app includes a button to request adding the BlackBars tile to Android Quick Settings (Android 13+). After installation, open the app and tap **Add BlackBars to Quick Settings**, then accept Android's system prompt. You can also move the tile next to Wi-Fi and Bluetooth from the Quick Settings edit screen.
 
 Overlay windows use opaque black (`PixelFormat.OPAQUE`, `0xFF000000`, alpha `1.0`) and are touchable; their touch listener consumes touches. `FLAG_NOT_TOUCHABLE` is intentionally not used.
+
+
+## Per-app visibility (development build)
+
+The development build adds an **App Visibility** section. By default, BlackBars remains allowed in apps as before. You can mark individual launchable apps as blocked; the overlay service then hides the black rectangles while one of those apps is in the foreground and restores them when you switch to an allowed app. BlackBars also hides its own overlays while its settings screen is open.
+
+To use this feature, grant **Usage Access** from the App Visibility section when Android opens the Usage Access settings page. This permission is used only to detect which app is currently in the foreground. Your blocked-app choices are stored locally on the device.
+
+The development APK uses application ID `com.blackbars.app.quicksettings.dev` so it can be installed alongside the existing build for testing.

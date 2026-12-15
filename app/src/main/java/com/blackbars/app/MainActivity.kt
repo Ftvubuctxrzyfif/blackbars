@@ -2,6 +2,7 @@ package com.blackbars.app
 
 import android.Manifest
 import android.app.StatusBarManager
+import android.provider.Settings
 import android.content.ComponentName
 import android.graphics.drawable.Icon
 import android.widget.Toast
@@ -89,7 +90,12 @@ class MainActivity : ComponentActivity() {
                         viewModel.startOverlays()
                     },
                     onStopOverlays = viewModel::stopOverlays,
-                    onAddQuickSettingsTile = { requestQuickSettingsTile() }
+                    onAddQuickSettingsTile = { requestQuickSettingsTile() },
+                    onRequestUsageAccess = {
+                        startActivity(android.content.Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                    },
+                    onSetAppBlocked = viewModel::setAppBlocked,
+                    onSetAllAppsBlocked = viewModel::setAllAppsBlocked
                 )
             }
         }

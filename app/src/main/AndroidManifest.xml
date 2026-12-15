@@ -14,6 +14,10 @@
     <!-- Required on Android 13+ (API 33+) to show the persistent notification -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Needed to list launchable apps for the user-controlled per-app visibility list. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+
     <application
         android:name=".BlackBarsApplication"
         android:allowBackup="true"

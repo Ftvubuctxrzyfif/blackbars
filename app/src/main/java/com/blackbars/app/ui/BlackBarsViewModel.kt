@@ -1,13 +1,19 @@
 package com.blackbars.app.ui
 
 import android.app.Application
+import android.app.AppOpsManager
+import android.content.pm.PackageManager
+import android.os.Process
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.blackbars.app.data.OverlayRepository
+import com.blackbars.app.data.AppVisibilityPreferences
+import com.blackbars.app.model.InstalledAppEntry
 import com.blackbars.app.model.OverlayRectangle
 import com.blackbars.app.service.OverlayForegroundService
 import com.blackbars.app.service.OverlayServiceState
 import com.blackbars.app.util.PermissionHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 data class BlackBarsUiState(
@@ -26,7 +33,10 @@ data class BlackBarsUiState(
     val activeOverlayCount: Int = 0,
     val hasUnsavedChanges: Boolean = false,
     val statusMessage: String? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val installedApps: List<InstalledAppEntry> = emptyList(),
+    val blockedPackages: Set<String> = emptySet(),
+    val hasUsageAccess: Boolean = false
 ) {
     val selectedRectangle: OverlayRectangle?
         get() = rectangles.firstOrNull { it.id == selectedId }
@@ -35,11 +45,13 @@ data class BlackBarsUiState(
 class BlackBarsViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = OverlayRepository(application)
+    private val appVisibilityPreferences = AppVisibilityPreferences(application)
     private val _uiState = MutableStateFlow(BlackBarsUiState())
     val uiState: StateFlow<BlackBarsUiState> = _uiState.asStateFlow()
 
     init {
         loadInitialState()
+        loadInstalledApps()
         observeServiceState()
     }
 
@@ -67,6 +79,8 @@ class BlackBarsViewModel(application: Application) : AndroidViewModel(applicatio
                 selectedId = initialList.firstOrNull()?.id,
                 hasOverlayPermission = PermissionHelper.canDrawOverlays(ctx),
                 hasNotificationPermission = PermissionHelper.hasNotificationPermission(ctx),
+                blockedPackages = appVisibilityPreferences.blockedPackages(),
+                hasUsageAccess = hasUsageStatsAccess(ctx),
                 isOverlaysRunning = OverlayServiceState.isRunning.value,
                 activeOverlayCount = OverlayServiceState.activeOverlayCount.value,
                 hasUnsavedChanges = false
@@ -99,9 +113,49 @@ class BlackBarsViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update {
             it.copy(
                 hasOverlayPermission = PermissionHelper.canDrawOverlays(ctx),
-                hasNotificationPermission = PermissionHelper.hasNotificationPermission(ctx)
+                hasNotificationPermission = PermissionHelper.hasNotificationPermission(ctx),
+                hasUsageAccess = hasUsageStatsAccess(ctx)
             )
         }
+    }
+
+    private fun hasUsageStatsAccess(context: android.content.Context): Boolean {
+        val appOps = context.getSystemService(AppOpsManager::class.java) ?: return false
+        val mode = appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+        return mode == AppOpsManager.MODE_ALLOWED
+    }
+
+    private fun loadInstalledApps() {
+        val context = getApplication<Application>()
+        viewModelScope.launch {
+            val apps = withContext(Dispatchers.IO) {
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    context.packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+                        .mapNotNull { info ->
+                            val launchIntent = context.packageManager.getLaunchIntentForPackage(info.packageName)
+                            if (launchIntent == null || info.packageName == context.packageName) null
+                            else InstalledAppEntry(info.packageName, context.packageManager.getApplicationLabel(info).toString())
+                        }
+                        .sortedBy { it.label.lowercase() }
+                }.getOrDefault(emptyList())
+            }
+            _uiState.update { it.copy(installedApps = apps) }
+        }
+    }
+
+    fun setAppBlocked(packageName: String, blocked: Boolean) {
+        appVisibilityPreferences.setBlocked(packageName, blocked)
+        val updated = appVisibilityPreferences.blockedPackages()
+        _uiState.update { it.copy(blockedPackages = updated) }
+        if (_uiState.value.isOverlaysRunning) OverlayForegroundService.refreshAppVisibility(getApplication())
+    }
+
+    fun setAllAppsBlocked(blocked: Boolean) {
+        val packages = _uiState.value.installedApps.map { it.packageName }
+        appVisibilityPreferences.setAllBlocked(packages, blocked)
+        _uiState.update { it.copy(blockedPackages = appVisibilityPreferences.blockedPackages()) }
+        if (_uiState.value.isOverlaysRunning) OverlayForegroundService.refreshAppVisibility(getApplication())
     }
 
     fun addRectangle() {

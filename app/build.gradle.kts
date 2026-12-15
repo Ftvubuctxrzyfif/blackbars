@@ -9,11 +9,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.blackbars.app.quicksettings"
+        applicationId = "com.blackbars.app.quicksettings.dev"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.0.6-QS"
+        versionCode = 7
+        versionName = "1.0.7-QS-dev"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
