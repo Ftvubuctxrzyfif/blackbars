@@ -96,6 +96,8 @@ class MainActivity : ComponentActivity() {
                     },
                     onSetAppBlocked = viewModel::setAppBlocked,
                     onSetAllAppsBlocked = viewModel::setAllAppsBlocked,
+                    profileTargetPackage = uiState.profileTargetPackage,
+                    appsWithProfiles = uiState.appsWithProfiles,
                     onSelectProfileTarget = viewModel::selectProfileTarget,
                     onSaveAppProfile = viewModel::saveProfileForSelectedApp,
                     onLoadAppProfile = viewModel::loadProfileForSelectedApp
