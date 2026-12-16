@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
@@ -70,6 +71,8 @@ fun MainScreen(
     onRequestUsageAccess: () -> Unit,
     onSetAppBlocked: (String, Boolean) -> Unit,
     onSetAllAppsBlocked: (Boolean) -> Unit,
+    profileTargetPackage: String?,
+    appsWithProfiles: Set<String>,
     onSelectProfileTarget: (String) -> Unit,
     onSaveAppProfile: () -> Unit,
     onLoadAppProfile: () -> Unit
@@ -257,6 +260,8 @@ private fun AppVisibilitySection(
     onRequestUsageAccess: () -> Unit,
     onSetAppBlocked: (String, Boolean) -> Unit,
     onSetAllAppsBlocked: (Boolean) -> Unit,
+    profileTargetPackage: String?,
+    appsWithProfiles: Set<String>,
     onSelectProfileTarget: (String) -> Unit,
     onSaveAppProfile: () -> Unit,
     onLoadAppProfile: () -> Unit
@@ -303,7 +308,7 @@ private fun AppVisibilitySection(
                     onValueChange = {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(),
                     label = { Text("App profile") }
                 )
-                androidx.compose.material3.ExposedDropdownMenu(
+                ExposedDropdownMenu(
                     expanded = profileMenuExpanded,
                     onDismissRequest = { profileMenuExpanded = false }
                 ) {

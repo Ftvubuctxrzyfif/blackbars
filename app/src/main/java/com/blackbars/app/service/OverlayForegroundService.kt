@@ -179,17 +179,36 @@ class OverlayForegroundService : Service() {
         return appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName) == AppOpsManager.MODE_ALLOWED
     }
 
+    private fun suppressOverlaysUntilForegroundIsKnown() {
+        lastForegroundPackage = null
+        if (!overlaysSuppressedForApp || windowController.activeViewCount() > 0) {
+            overlaysSuppressedForApp = true
+            windowController.clearAll()
+            OverlayServiceState.setRunning(true, 0)
+        }
+    }
+
     private fun updateVisibilityForForegroundApp() {
+        // Fail closed: without Usage Access we cannot safely know whether Home or an
+        // excluded app is in front, so never leave black windows visible by guessing.
         if (!hasUsageAccess()) {
-            if (overlaysSuppressedForApp) {
-                overlaysSuppressedForApp = false
-                renderCurrentRectangles()
-            }
+            suppressOverlaysUntilForegroundIsKnown()
             return
         }
-        val usageManager = getSystemService(USAGE_STATS_SERVICE) as? UsageStatsManager ?: return
+        val usageManager = getSystemService(USAGE_STATS_SERVICE) as? UsageStatsManager
+        if (usageManager == null) {
+            suppressOverlaysUntilForegroundIsKnown()
+            return
+        }
         val now = System.currentTimeMillis()
-        val events = usageManager.queryEvents(now - 10_000L, now) ?: return
+        // On the first check (or after Usage Access was revoked), look back farther
+        // to discover the currently resumed app. Later checks only need recent events.
+        val queryStart = if (lastForegroundPackage == null) now - 24L * 60L * 60L * 1000L else now - 10_000L
+        val events = usageManager.queryEvents(queryStart, now)
+        if (events == null) {
+            if (lastForegroundPackage == null) suppressOverlaysUntilForegroundIsKnown()
+            return
+        }
         val event = UsageEvents.Event()
         var foregroundPackage: String? = null
         var latestTime = 0L
@@ -206,7 +225,13 @@ class OverlayForegroundService : Service() {
                 foregroundPackage = event.packageName
             }
         }
-        val currentPackage = foregroundPackage ?: return
+        // Keep the last known foreground app between polling windows. If none has
+        // ever been identified, hide overlays until Android provides a reliable event.
+        val currentPackage = foregroundPackage ?: lastForegroundPackage
+        if (currentPackage == null) {
+            suppressOverlaysUntilForegroundIsKnown()
+            return
+        }
         // Hide overlays while configuring BlackBars itself, and for packages explicitly excluded by the user.
         val shouldSuppress = currentPackage == packageName || currentPackage == homePackage ||
             currentPackage in appVisibilityPreferences.blockedPackages()
