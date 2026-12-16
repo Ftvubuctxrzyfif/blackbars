@@ -8,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.blackbars.app.data.OverlayRepository
 import com.blackbars.app.data.AppVisibilityPreferences
+import com.blackbars.app.data.AppProfileRepository
 import com.blackbars.app.model.InstalledAppEntry
 import com.blackbars.app.model.OverlayRectangle
 import com.blackbars.app.service.OverlayForegroundService
@@ -36,7 +37,9 @@ data class BlackBarsUiState(
     val errorMessage: String? = null,
     val installedApps: List<InstalledAppEntry> = emptyList(),
     val blockedPackages: Set<String> = emptySet(),
-    val hasUsageAccess: Boolean = false
+    val hasUsageAccess: Boolean = false,
+    val profileTargetPackage: String? = null,
+    val appsWithProfiles: Set<String> = emptySet()
 ) {
     val selectedRectangle: OverlayRectangle?
         get() = rectangles.firstOrNull { it.id == selectedId }
@@ -46,6 +49,7 @@ class BlackBarsViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val repository = OverlayRepository(application)
     private val appVisibilityPreferences = AppVisibilityPreferences(application)
+    private val appProfileRepository = AppProfileRepository(application)
     private val _uiState = MutableStateFlow(BlackBarsUiState())
     val uiState: StateFlow<BlackBarsUiState> = _uiState.asStateFlow()
 
@@ -140,7 +144,7 @@ class BlackBarsViewModel(application: Application) : AndroidViewModel(applicatio
                         .sortedBy { it.label.lowercase() }
                 }.getOrDefault(emptyList())
             }
-            _uiState.update { it.copy(installedApps = apps) }
+            _uiState.update { it.copy(installedApps = apps, profileTargetPackage = it.profileTargetPackage ?: apps.firstOrNull()?.packageName, appsWithProfiles = apps.filter { a -> appProfileRepository.hasProfile(a.packageName) }.map { a -> a.packageName }.toSet()) }
         }
     }
 
@@ -156,6 +160,28 @@ class BlackBarsViewModel(application: Application) : AndroidViewModel(applicatio
         appVisibilityPreferences.setAllBlocked(packages, blocked)
         _uiState.update { it.copy(blockedPackages = appVisibilityPreferences.blockedPackages()) }
         if (_uiState.value.isOverlaysRunning) OverlayForegroundService.refreshAppVisibility(getApplication())
+    }
+
+
+    fun selectProfileTarget(packageName: String) {
+        _uiState.update { it.copy(profileTargetPackage = packageName) }
+    }
+
+    fun saveProfileForSelectedApp() {
+        val target = _uiState.value.profileTargetPackage ?: return
+        appProfileRepository.save(target, _uiState.value.rectangles)
+        _uiState.update { it.copy(appsWithProfiles = it.appsWithProfiles + target, statusMessage = "Saved a dedicated layout for $target.") }
+        if (_uiState.value.isOverlaysRunning) OverlayForegroundService.refreshAppVisibility(getApplication())
+    }
+
+    fun loadProfileForSelectedApp() {
+        val target = _uiState.value.profileTargetPackage ?: return
+        val profile = appProfileRepository.load(target) ?: run {
+            _uiState.update { it.copy(errorMessage = "No saved layout exists for this app yet.") }; return
+        }
+        repository.saveRectangles(profile)
+        _uiState.update { it.copy(rectangles = profile, selectedId = profile.firstOrNull()?.id, hasUnsavedChanges = false, statusMessage = "Loaded the selected app layout.") }
+        if (_uiState.value.isOverlaysRunning) OverlayForegroundService.startOrUpdate(getApplication(), profile)
     }
 
     fun addRectangle() {

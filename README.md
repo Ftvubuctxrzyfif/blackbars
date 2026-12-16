@@ -51,3 +51,11 @@ The development build adds an **App Visibility** section. By default, BlackBars 
 To use this feature, grant **Usage Access** from the App Visibility section when Android opens the Usage Access settings page. This permission is used only to detect which app is currently in the foreground. Your blocked-app choices are stored locally on the device.
 
 The development APK uses application ID `com.blackbars.app.quicksettings.dev` so it can be installed alongside the existing build for testing.
+
+
+## Version 2.0 changes
+- Automatically hides overlays on the device Home/Launcher screen.
+- Adds app visibility exclusions using Usage Access.
+- Adds per-app rectangle profiles: save and load a dedicated layout for each selected app.
+- Keeps overlay rendering fully opaque black (`#FF000000`, alpha 1.0, `PixelFormat.OPAQUE`).
+- Touch-through is intentionally not enabled: Android's untrusted-overlay touch restrictions can prevent reliable pass-through, and opaque rendering remains the priority.

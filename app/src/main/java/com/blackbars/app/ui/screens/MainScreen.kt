@@ -69,7 +69,10 @@ fun MainScreen(
     onAddQuickSettingsTile: () -> Unit,
     onRequestUsageAccess: () -> Unit,
     onSetAppBlocked: (String, Boolean) -> Unit,
-    onSetAllAppsBlocked: (Boolean) -> Unit
+    onSetAllAppsBlocked: (Boolean) -> Unit,
+    onSelectProfileTarget: (String) -> Unit,
+    onSaveAppProfile: () -> Unit,
+    onLoadAppProfile: () -> Unit
 ) {
     Scaffold(
         containerColor = BackgroundDark,
@@ -214,7 +217,12 @@ fun MainScreen(
                 hasUsageAccess = uiState.hasUsageAccess,
                 onRequestUsageAccess = onRequestUsageAccess,
                 onSetAppBlocked = onSetAppBlocked,
-                onSetAllAppsBlocked = onSetAllAppsBlocked
+                onSetAllAppsBlocked = onSetAllAppsBlocked,
+                profileTargetPackage = uiState.profileTargetPackage,
+                appsWithProfiles = uiState.appsWithProfiles,
+                onSelectProfileTarget = onSelectProfileTarget,
+                onSaveAppProfile = onSaveAppProfile,
+                onLoadAppProfile = onLoadAppProfile
             )
 
             RectangleListSection(
@@ -241,13 +249,17 @@ fun MainScreen(
 
 
 @Composable
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 private fun AppVisibilitySection(
     apps: List<com.blackbars.app.model.InstalledAppEntry>,
     blockedPackages: Set<String>,
     hasUsageAccess: Boolean,
     onRequestUsageAccess: () -> Unit,
     onSetAppBlocked: (String, Boolean) -> Unit,
-    onSetAllAppsBlocked: (Boolean) -> Unit
+    onSetAllAppsBlocked: (Boolean) -> Unit,
+    onSelectProfileTarget: (String) -> Unit,
+    onSaveAppProfile: () -> Unit,
+    onLoadAppProfile: () -> Unit
 ) {
     var search by remember { mutableStateOf("") }
     Surface(
@@ -278,6 +290,35 @@ private fun AppVisibilitySection(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { onSetAllAppsBlocked(false) }) { Text("Allow all") }
                 TextButton(onClick = { onSetAllAppsBlocked(true) }) { Text("Block all") }
+            }
+            Text("Per-app rectangle profiles", style = MaterialTheme.typography.titleSmall)
+            var profileMenuExpanded by remember { mutableStateOf(false) }
+            val selectedProfileApp = apps.firstOrNull { it.packageName == profileTargetPackage }
+            androidx.compose.material3.ExposedDropdownMenuBox(
+                expanded = profileMenuExpanded,
+                onExpandedChange = { profileMenuExpanded = !profileMenuExpanded }
+            ) {
+                OutlinedTextField(
+                    value = selectedProfileApp?.label ?: "Choose an app",
+                    onValueChange = {}, readOnly = true, modifier = Modifier.menuAnchor().fillMaxWidth(),
+                    label = { Text("App profile") }
+                )
+                androidx.compose.material3.ExposedDropdownMenu(
+                    expanded = profileMenuExpanded,
+                    onDismissRequest = { profileMenuExpanded = false }
+                ) {
+                    apps.forEach { app ->
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(app.label) },
+                            onClick = { onSelectProfileTarget(app.packageName); profileMenuExpanded = false }
+                        )
+                    }
+                }
+            }
+            Text("Save the current rectangle layout for the selected app, or load its saved layout. Apps without a profile use the default layout.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = onSaveAppProfile, enabled = profileTargetPackage != null, modifier = Modifier.weight(1f)) { Text("Save for app") }
+                OutlinedButton(onClick = onLoadAppProfile, enabled = profileTargetPackage in appsWithProfiles, modifier = Modifier.weight(1f)) { Text("Load profile") }
             }
             OutlinedTextField(
                 value = search,

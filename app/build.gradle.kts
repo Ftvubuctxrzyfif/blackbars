@@ -12,8 +12,8 @@ android {
         applicationId = "com.blackbars.app.quicksettings.dev"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.0.7-QS-dev"
+        versionCode = 8
+        versionName = "2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

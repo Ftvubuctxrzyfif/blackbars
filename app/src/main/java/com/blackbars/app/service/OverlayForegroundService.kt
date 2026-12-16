@@ -27,6 +27,7 @@ import com.blackbars.app.R
 import com.blackbars.app.data.OverlayConfigSerializer
 import com.blackbars.app.data.OverlayRepository
 import com.blackbars.app.data.AppVisibilityPreferences
+import com.blackbars.app.data.AppProfileRepository
 import com.blackbars.app.model.OverlayRectangle
 import com.blackbars.app.overlay.OverlayWindowController
 
@@ -38,6 +39,10 @@ class OverlayForegroundService : Service() {
 
     private lateinit var repository: OverlayRepository
     private lateinit var appVisibilityPreferences: AppVisibilityPreferences
+    private lateinit var appProfileRepository: AppProfileRepository
+    private var baseRectangles: List<OverlayRectangle> = emptyList()
+    private var lastForegroundPackage: String? = null
+    private var homePackage: String? = null
     private lateinit var windowController: OverlayWindowController
     private var displayManager: DisplayManager? = null
     private var isForegroundStarted = false
@@ -60,6 +65,8 @@ class OverlayForegroundService : Service() {
         super.onCreate()
         repository = OverlayRepository(applicationContext)
         appVisibilityPreferences = AppVisibilityPreferences(applicationContext)
+        appProfileRepository = AppProfileRepository(applicationContext)
+        homePackage = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)?.activityInfo?.packageName
         windowController = OverlayWindowController(applicationContext)
         ensureNotificationChannel(this)
         displayManager = (getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.also {
@@ -99,6 +106,7 @@ class OverlayForegroundService : Service() {
         } else {
             repository.loadRectangles()
         }
+        baseRectangles = activeRectangles
 
         startForegroundWithNotification()
         repository.setOverlaysDesiredActive(true)
@@ -200,15 +208,22 @@ class OverlayForegroundService : Service() {
         }
         val currentPackage = foregroundPackage ?: return
         // Hide overlays while configuring BlackBars itself, and for packages explicitly excluded by the user.
-        val shouldSuppress = currentPackage == packageName || currentPackage in appVisibilityPreferences.blockedPackages()
-        if (shouldSuppress != overlaysSuppressedForApp) {
-            overlaysSuppressedForApp = shouldSuppress
-            if (shouldSuppress) {
+        val shouldSuppress = currentPackage == packageName || currentPackage == homePackage ||
+            currentPackage in appVisibilityPreferences.blockedPackages()
+        val packageChanged = currentPackage != lastForegroundPackage
+        lastForegroundPackage = currentPackage
+        if (shouldSuppress) {
+            if (!overlaysSuppressedForApp || windowController.activeViewCount() > 0) {
+                overlaysSuppressedForApp = true
                 windowController.clearAll()
                 OverlayServiceState.setRunning(true, 0)
-            } else {
-                renderCurrentRectangles()
             }
+            return
+        }
+        if (packageChanged || overlaysSuppressedForApp) {
+            overlaysSuppressedForApp = false
+            activeRectangles = appProfileRepository.load(currentPackage) ?: baseRectangles
+            renderCurrentRectangles()
         }
     }
 

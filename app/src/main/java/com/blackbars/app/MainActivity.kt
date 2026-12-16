@@ -95,7 +95,10 @@ class MainActivity : ComponentActivity() {
                         startActivity(android.content.Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
                     },
                     onSetAppBlocked = viewModel::setAppBlocked,
-                    onSetAllAppsBlocked = viewModel::setAllAppsBlocked
+                    onSetAllAppsBlocked = viewModel::setAllAppsBlocked,
+                    onSelectProfileTarget = viewModel::selectProfileTarget,
+                    onSaveAppProfile = viewModel::saveProfileForSelectedApp,
+                    onLoadAppProfile = viewModel::loadProfileForSelectedApp
                 )
             }
         }
